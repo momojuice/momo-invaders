@@ -1,0 +1,612 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOMO INVADERS</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #080b18;
+  color: white;
+  text-align: center;
+  font-family: sans-serif;
+}
+
+h1 {
+  color: #00eaff;
+  text-shadow: 0 0 15px #00eaff;
+}
+
+.info {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  font-size: 18px;
+  margin: 10px;
+}
+
+canvas {
+  background: #050816;
+  border: 2px solid #00eaff;
+  max-width: 95vw;
+  width: 600px;
+  touch-action: none;
+}
+
+button {
+  background: #15234a;
+  color: white;
+  border: 1px solid #00eaff;
+  padding: 15px 25px;
+  margin: 5px;
+  border-radius: 10px;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+button:active {
+  background: #00eaff;
+  color: black;
+}
+</style>
+</head>
+
+<body>
+
+<h1>🚀 MOMO INVADERS</h1>
+
+<div class="info">
+  <span>STAGE：<span id="stage">1</span></span>
+  <span>SCORE：<span id="score">0</span></span>
+  <span>HP：<span id="hp">15</span></span>
+</div>
+
+<canvas id="game" width="600" height="700"></canvas>
+
+<div>
+  <button id="left">⬅</button>
+  <button id="shoot">🔥</button>
+  <button id="right">➡</button>
+</div>
+
+<p>← → 移動 / SPACE 発射</p>
+<p>敵にぶつからないように撃ち落とそう！</p>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const player = {
+  x: 280,
+  y: 630,
+  width: 40,
+  height: 30,
+  speed: 6,
+  hp: 15
+};
+
+let bullets = [];
+let enemyBullets = [];
+let enemies = [];
+
+let boss = null;
+
+let score = 0;
+let stage = 1;
+let gameOver = false;
+let stageClear = false;
+
+let keys = {};
+let shootCooldown = 0;
+let stageMessageTimer = 0;
+
+let enemyDirection = 1;
+let enemySpeed = 1;
+
+// ボスは5ステージごと
+function isBossStage() {
+  return stage % 5 === 0;
+}
+
+// 敵を作る
+function createEnemies() {
+  enemies = [];
+  boss = null;
+
+  enemyDirection = 1;
+
+  // ステージが進むほど速くなる
+  enemySpeed = 1 + stage * 0.25;
+
+  if (isBossStage()) {
+    createBoss();
+    return;
+  }
+
+  let rows = Math.min(3 + Math.floor(stage / 2), 6);
+  let cols = 8;
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      enemies.push({
+        x: 35 + col * 65,
+        y: 50 + row * 45,
+        width: 35,
+        height: 30,
+        hp: 1
+      });
+    }
+  }
+}
+
+// ボスを作る
+function createBoss() {
+  boss = {
+    x: 180,
+    y: 70,
+    width: 240,
+    height: 100,
+    hp: 20 + stage * 5,
+    maxHp: 20 + stage * 5,
+    speed: 2 + stage * 0.2,
+    direction: 1,
+    shootTimer: 0
+  };
+}
+
+// キー操作
+document.addEventListener("keydown", e => {
+  keys[e.code] = true;
+
+  if (e.code === "Space") {
+    e.preventDefault();
+  }
+
+  if (gameOver && e.code === "Enter") {
+    restart();
+  }
+});
+
+document.addEventListener("keyup", e => {
+  keys[e.code] = false;
+});
+
+// 自分の弾
+function shoot() {
+  if (gameOver || stageClear) return;
+
+  bullets.push({
+    x: player.x + player.width / 2 - 3,
+    y: player.y,
+    width: 6,
+    height: 15
+  });
+}
+
+// 敵が攻撃
+function enemyShoot(x, y) {
+  enemyBullets.push({
+    x: x,
+    y: y,
+    width: 8,
+    height: 15,
+    speed: 4 + stage * 0.2
+  });
+}
+
+// HPを減らす
+function damagePlayer(amount = 1) {
+  if (gameOver) return;
+
+  player.hp -= amount;
+
+  if (player.hp <= 0) {
+    player.hp = 0;
+    gameOver = true;
+  }
+}
+
+// 次のステージ
+function nextStage() {
+  if (gameOver) return;
+
+  stage++;
+  bullets = [];
+  enemyBullets = [];
+
+  player.x = 280;
+
+  stageMessageTimer = 100;
+
+  createEnemies();
+}
+
+// 更新処理
+function update() {
+  if (gameOver) return;
+
+  // 自機移動
+  if (keys["ArrowLeft"] || keys["KeyA"]) {
+    player.x -= player.speed;
+  }
+
+  if (keys["ArrowRight"] || keys["KeyD"]) {
+    player.x += player.speed;
+  }
+
+  player.x = Math.max(
+    0,
+    Math.min(canvas.width - player.width, player.x)
+  );
+
+  // 発射
+  if (keys["Space"] && shootCooldown <= 0) {
+    shoot();
+    shootCooldown = 12;
+  }
+
+  if (shootCooldown > 0) {
+    shootCooldown--;
+  }
+
+  // 自分の弾
+  bullets.forEach(b => {
+    b.y -= 9;
+  });
+
+  bullets = bullets.filter(b => b.y > 0);
+
+  // 敵の左右移動
+  if (enemies.length > 0) {
+    let hitWall = false;
+
+    enemies.forEach(e => {
+      e.x += enemySpeed * enemyDirection;
+
+      if (
+        e.x <= 0 ||
+        e.x + e.width >= canvas.width
+      ) {
+        hitWall = true;
+      }
+    });
+
+    if (hitWall) {
+      enemyDirection *= -1;
+
+      enemies.forEach(e => {
+        e.y += 15;
+      });
+    }
+  }
+
+  // 敵が下まで来たらダメージ＋次のステージ
+  let breached = false;
+
+  enemies.forEach(e => {
+    if (e.y + e.height >= player.y) {
+      breached = true;
+    }
+
+    // 敵と自機が接触
+    if (
+      e.x < player.x + player.width &&
+      e.x + e.width > player.x &&
+      e.y < player.y + player.height &&
+      e.y + e.height > player.y
+    ) {
+      breached = true;
+    }
+  });
+
+  if (breached) {
+    damagePlayer(1);
+    nextStage();
+    return;
+  }
+
+  // 敵の攻撃
+  if (!isBossStage()) {
+    if (Math.random() < 0.015 + stage * 0.002) {
+      if (enemies.length > 0) {
+        let shooter =
+          enemies[Math.floor(Math.random() * enemies.length)];
+
+        enemyShoot(
+          shooter.x + shooter.width / 2,
+          shooter.y + shooter.height
+        );
+      }
+    }
+  }
+
+  // 敵の弾移動
+  enemyBullets.forEach(b => {
+    b.y += b.speed;
+  });
+
+  // 敵の弾が自機に当たる
+  enemyBullets.forEach(b => {
+    if (
+      b.x < player.x + player.width &&
+      b.x + b.width > player.x &&
+      b.y < player.y + player.height &&
+      b.y + b.height > player.y
+    ) {
+      b.dead = true;
+      damagePlayer(1);
+    }
+  });
+
+  enemyBullets = enemyBullets.filter(
+    b => !b.dead && b.y < canvas.height
+  );
+
+  // 通常敵と自分の弾の当たり判定
+  bullets.forEach(b => {
+    enemies.forEach(e => {
+      if (
+        b.x < e.x + e.width &&
+        b.x + b.width > e.x &&
+        b.y < e.y + e.height &&
+        b.y + b.height > e.y
+      ) {
+        e.dead = true;
+        b.dead = true;
+        score += 10;
+      }
+    });
+  });
+
+  enemies = enemies.filter(e => !e.dead);
+  bullets = bullets.filter(b => !b.dead);
+
+  // ボス戦
+  if (boss) {
+    boss.x += boss.speed * boss.direction;
+
+    if (
+      boss.x <= 0 ||
+      boss.x + boss.width >= canvas.width
+    ) {
+      boss.direction *= -1;
+    }
+
+    // ボスの攻撃
+    boss.shootTimer++;
+
+    if (boss.shootTimer > Math.max(20, 70 - stage * 2)) {
+      enemyShoot(
+        boss.x + boss.width / 2,
+        boss.y + boss.height
+      );
+
+      boss.shootTimer = 0;
+    }
+
+    // ボスと弾の当たり判定
+    bullets.forEach(b => {
+      if (
+        b.x < boss.x + boss.width &&
+        b.x + b.width > boss.x &&
+        b.y < boss.y + boss.height &&
+        b.y + b.height > boss.y
+      ) {
+        boss.hp--;
+        b.dead = true;
+        score += 20;
+      }
+    });
+
+    bullets = bullets.filter(b => !b.dead);
+
+    // ボス撃破
+    if (boss.hp <= 0) {
+      boss = null;
+      score += 500;
+      nextStage();
+      return;
+    }
+  }
+
+  // 通常ステージクリア
+  if (!isBossStage() && enemies.length === 0) {
+    nextStage();
+    return;
+  }
+
+  // 表示更新
+  document.getElementById("score").textContent = score;
+  document.getElementById("stage").textContent = stage;
+  document.getElementById("hp").textContent = player.hp;
+}
+
+// 描画
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 自機
+  ctx.fillStyle = "#00eaff";
+  ctx.fillRect(
+    player.x,
+    player.y,
+    player.width,
+    player.height
+  );
+
+  // 自機の砲台
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(
+    player.x + 15,
+    player.y - 10,
+    10,
+    15
+  );
+
+  // 通常敵
+  ctx.fillStyle = "#ff3864";
+
+  enemies.forEach(e => {
+    ctx.fillRect(e.x, e.y, e.width, e.height);
+
+    // 敵の目
+    ctx.fillStyle = "white";
+    ctx.fillRect(e.x + 7, e.y + 8, 5, 5);
+    ctx.fillRect(e.x + 23, e.y + 8, 5, 5);
+    ctx.fillStyle = "#ff3864";
+  });
+
+  // ボス
+  if (boss) {
+    ctx.fillStyle = "#a855f7";
+    ctx.fillRect(
+      boss.x,
+      boss.y,
+      boss.width,
+      boss.height
+    );
+
+    ctx.fillStyle = "#ff3864";
+    ctx.fillRect(
+      boss.x + 30,
+      boss.y + 20,
+      180,
+      15
+    );
+
+    // ボスHPバー
+    ctx.fillStyle = "#333";
+    ctx.fillRect(100, 20, 400, 20);
+
+    ctx.fillStyle = "#ff3864";
+    ctx.fillRect(
+      100,
+      20,
+      400 * (boss.hp / boss.maxHp),
+      20
+    );
+
+    ctx.fillStyle = "white";
+    ctx.font = "18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("BOSS HP", 300, 60);
+  }
+
+  // 自分の弾
+  ctx.fillStyle = "#ffff00";
+
+  bullets.forEach(b => {
+    ctx.fillRect(b.x, b.y, b.width, b.height);
+  });
+
+  // 敵の弾
+  ctx.fillStyle = "#ff9900";
+
+  enemyBullets.forEach(b => {
+    ctx.fillRect(b.x, b.y, b.width, b.height);
+  });
+
+  // ステージ表示
+  if (stageMessageTimer > 0) {
+    ctx.fillStyle = "#00eaff";
+    ctx.font = "40px sans-serif";
+    ctx.textAlign = "center";
+
+    ctx.fillText(
+      isBossStage() ? "BOSS STAGE!" : "STAGE " + stage,
+      300,
+      350
+    );
+
+    stageMessageTimer--;
+  }
+
+  // ゲームオーバー
+  if (gameOver) {
+    ctx.fillStyle = "rgba(0,0,0,0.75)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#ff3864";
+    ctx.font = "45px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("GAME OVER", 300, 320);
+
+    ctx.fillStyle = "white";
+    ctx.font = "22px sans-serif";
+    ctx.fillText("SCORE：" + score, 300, 370);
+    ctx.fillText("ENTERでリスタート", 300, 420);
+  }
+}
+
+// リスタート
+function restart() {
+  player.hp = 15;
+  player.x = 280;
+
+  score = 0;
+  stage = 1;
+
+  bullets = [];
+  enemyBullets = [];
+
+  gameOver = false;
+
+  createEnemies();
+
+  document.getElementById("score").textContent = score;
+  document.getElementById("stage").textContent = stage;
+  document.getElementById("hp").textContent = player.hp;
+}
+
+// スマホ操作
+const leftButton = document.getElementById("left");
+const rightButton = document.getElementById("right");
+const shootButton = document.getElementById("shoot");
+
+leftButton.onpointerdown = () => {
+  keys["ArrowLeft"] = true;
+};
+
+leftButton.onpointerup =
+leftButton.onpointerleave =
+leftButton.onpointercancel = () => {
+  keys["ArrowLeft"] = false;
+};
+
+rightButton.onpointerdown = () => {
+  keys["ArrowRight"] = true;
+};
+
+rightButton.onpointerup =
+rightButton.onpointerleave =
+rightButton.onpointercancel = () => {
+  keys["ArrowRight"] = false;
+};
+
+shootButton.onpointerdown = () => {
+  shoot();
+};
+
+// ゲームループ
+function loop() {
+  update();
+  draw();
+
+  requestAnimationFrame(loop);
+}
+
+createEnemies();
+loop();
+
+</script>
+
+</body>
+</html>
